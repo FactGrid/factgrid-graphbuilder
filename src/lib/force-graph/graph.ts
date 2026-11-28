@@ -2,7 +2,7 @@ import {zoom as d3Zoom, zoomIdentity, zoomTransform as d3ZoomTransform, type D3Z
 import {select as d3Select, type Selection} from 'd3-selection';
 import {drag as d3Drag, type D3DragEvent} from 'd3-drag';
 import {writable} from 'svelte/store';
-import type {GraphEngineNotifier, GraphExportOptions, NodeDetailsConfig, GraphExportPayload, GraphNotifier, GraphState, HighlightInfo, NodeContextMenuInfo, Point, SearchResult, ShortcutStatus, VisParameters} from './types';
+import type {GraphEngineNotifier, GraphExportOptions, NodeDetailsConfig, GraphExportPayload, GraphNotifier, GraphState, HighlightInfo, IsolatedConnectionsInfo, NodeContextMenuInfo, Point, SearchResult, ShortcutStatus, VisParameters} from './types';
 
 const zoom2NodesFactor = 4;
 
@@ -62,7 +62,7 @@ export class Graph implements GraphNotifier {
 	readonly highlights = writable<HighlightInfo[]>([]);
 	readonly hasGraph = writable<boolean>(false);
 	readonly labelsHidden = writable<boolean>(false);
-	readonly isolatedConnectionsLabel = writable<string | undefined>();
+	readonly isolatedConnections = writable<IsolatedConnectionsInfo | undefined>();
 	readonly searchResults = writable<SearchResult[]>([]);
 
 	private readonly resizeObserver: ResizeObserver;
@@ -245,8 +245,8 @@ export class Graph implements GraphNotifier {
 		this.shortcutStatus.set(status);
 	}
 
-	public setIsolatedConnectionsLabel(label: string | undefined) {
-		this.isolatedConnectionsLabel.set(label);
+	public setIsolatedConnectionsInfo(info: IsolatedConnectionsInfo | undefined) {
+		this.isolatedConnections.set(info);
 	}
 
 	public setSearchResults(results: SearchResult[]) {

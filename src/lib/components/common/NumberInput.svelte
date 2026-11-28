@@ -167,7 +167,7 @@
             }}
             aria-disabled={!canDecrement}
             tabindex="-1"
-            class="w-6 h-7 flex-none flex justify-center items-center rounded
+            class="w-6 h-7 flex-none flex justify-center items-center rounded-sm
             {canDecrement
                 ? 'cursor-pointer hover:bg-brand-100 dark:hover:bg-brand-800/60'
                 : 'cursor-default'}"
@@ -186,7 +186,7 @@
             }}
             aria-disabled={!canIncrement}
             tabindex="-1"
-            class="w-6 h-7 flex-none flex justify-center items-center rounded
+            class="w-6 h-7 flex-none flex justify-center items-center rounded-sm
             {canIncrement
                 ? 'cursor-pointer hover:bg-brand-100 dark:hover:bg-brand-800/60'
                 : 'cursor-default'}"

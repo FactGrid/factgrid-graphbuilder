@@ -59,6 +59,16 @@ export type SearchResult = {
 	label: string;
 };
 
+// The node an isolated-connections view is shown for, and how much of the graph it contains.
+export type IsolatedConnectionsInfo = {
+	id: string;
+	label: string;
+	url: string;
+	// Nodes reachable from this one following links forward (descendants) / backward (ancestors).
+	forwardCount: number;
+	reverseCount: number;
+};
+
 export type HighlightInfo = {
 	id: string;
 	label: string;
@@ -88,7 +98,7 @@ export type GraphNotifier = {
 	onGraphExportReady(requestId: string, payload: GraphExportPayload): void;
 	onNodeContextMenu(info: NodeContextMenuInfo): void;
 	setShortcutStatus(status: ShortcutStatus): void;
-	setIsolatedConnectionsLabel(label: string | undefined): void;
+	setIsolatedConnectionsInfo(info: IsolatedConnectionsInfo | undefined): void;
 	zoomToBounds(x: number, y: number, width: number, height: number): void;
 	setSearchResults(results: SearchResult[]): void;
 	setHighlights(highlights: HighlightInfo[]): void;

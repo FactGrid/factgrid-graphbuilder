@@ -17,6 +17,7 @@
         GraphExportOptions,
         GraphState,
         HighlightInfo,
+        IsolatedConnectionsInfo,
         NodeContextMenuInfo,
         SearchResult,
         ShortcutStatus,
@@ -83,11 +84,14 @@
     let hasGraph = writable<boolean>(false);
     let labelsHiddenStore = writable<boolean>(false);
     let showHighlightLabels = true;
-    let isolatedConnectionsLabel = writable<string | undefined>();
+    let isolatedConnections = writable<IsolatedConnectionsInfo | undefined>();
     let searchResults = writable<SearchResult[]>([]);
     let badgeHover = false;
     let badgePinned = false;
     let badgeContainer: HTMLDivElement | undefined;
+    let isolatedHover = false;
+    let isolatedPinned = false;
+    let isolatedContainer: HTMLDivElement | undefined;
     let highlightsExpanded = true;
     let searchOpen = false;
     let searchQuery = "";
@@ -102,6 +106,11 @@
     $: if (!$shortcutStatus.largeGraph) {
         badgePinned = false;
         badgeHover = false;
+    }
+    $: isolatedOpen = isolatedHover || isolatedPinned;
+    $: if (!$isolatedConnections) {
+        isolatedPinned = false;
+        isolatedHover = false;
     }
     $: highlightedIds = new Set($highlights.map((h) => h.id));
 
@@ -119,7 +128,7 @@
             highlights,
             hasGraph,
             labelsHidden: labelsHiddenStore,
-            isolatedConnectionsLabel,
+            isolatedConnections,
             searchResults,
         } = graph);
         graph.setTheme($theme);
@@ -146,6 +155,10 @@
     const onWindowPointerDown = (event: PointerEvent) => {
         if (badgePinned && badgeContainer && !badgeContainer.contains(event.target as Node)) {
             badgePinned = false;
+        }
+
+        if (isolatedPinned && isolatedContainer && !isolatedContainer.contains(event.target as Node)) {
+            isolatedPinned = false;
         }
     };
 
@@ -206,6 +219,7 @@
             contextMenu.set(undefined);
             closeSearch();
             badgePinned = false;
+            isolatedPinned = false;
         }
     };
 
@@ -264,63 +278,142 @@
         </div>
     {/if}
 
-    {#if $shortcutStatus.largeGraph}
-        <div
-            bind:this={badgeContainer}
-            class="absolute top-4 right-16 z-30"
-            on:mouseenter={() => (badgeHover = true)}
-            on:mouseleave={() => (badgeHover = false)}
-            role="presentation"
-        >
-            <button
-                type="button"
-                class="flex items-center h-7 mt-1 px-3 rounded-full text-xs font-semibold tracking-wide
-                bg-orange-500 text-white shadow-sm hover:bg-orange-600 transition-colors"
-                aria-expanded={badgeOpen}
-                on:click={() => (badgePinned = !badgePinned)}
+    <!-- Status clips, top right next to the theme toggle. -->
+    <div class="absolute top-4 right-16 z-30 flex items-start gap-2">
+        {#if $isolatedConnections}
+            <div
+                bind:this={isolatedContainer}
+                class="relative"
+                on:mouseenter={() => (isolatedHover = true)}
+                on:mouseleave={() => (isolatedHover = false)}
+                role="presentation"
             >
-                Large graph
-            </button>
-            {#if badgeOpen}
-                <!-- pt-2 instead of a margin keeps the hover area continuous between badge and panel. -->
-                <div class="absolute right-0 top-full pt-2 w-72">
-                    <div
-                        class="flex flex-col gap-2 px-3 py-2 text-sm rounded-lg border border-brand-200 bg-white text-brand-700 dark:border-brand-700 dark:bg-brand-900 dark:text-brand-200 shadow-md"
-                        role="status"
+                <!-- One pill, two targets: the label opens the details, the × goes back to the full graph. -->
+                <div
+                    class="flex items-center h-7 mt-1 rounded-full text-xs font-semibold tracking-wide
+                    bg-brand-500 text-white shadow-sm overflow-hidden"
+                >
+                    <button
+                        type="button"
+                        class="h-full pl-3 pr-1.5 hover:bg-brand-600 transition-colors"
+                        aria-expanded={isolatedOpen}
+                        on:click={() => (isolatedPinned = !isolatedPinned)}
                     >
-                        {#if $shortcutStatus.progress}
-                            <span
-                                >Detecting shortcuts… {Math.round(
-                                    ($shortcutStatus.progress.processed /
-                                        $shortcutStatus.progress.total) *
-                                        100,
-                                )}%</span
-                            >
-                            <progress
-                                class="w-full h-1.5 accent-accent"
-                                value={$shortcutStatus.progress.processed}
-                                max={$shortcutStatus.progress.total}
-                            ></progress>
-                        {:else if $shortcutStatus.skipped}
-                            <span
-                                >Shortcut-edge styling was skipped for this large
-                                graph to keep it responsive.</span
-                            >
-                            <button
-                                type="button"
-                                class="self-start underline hover:no-underline"
-                                on:click={computeShortcuts}
-                            >
-                                Detect shortcuts now
-                            </button>
-                        {:else}
-                            <span>Shortcut edges have been detected for this graph.</span>
-                        {/if}
-                    </div>
+                        Isolated path
+                    </button>
+                    <button
+                        type="button"
+                        class="flex items-center justify-center h-full pl-1 pr-2 hover:bg-brand-600 transition-colors"
+                        aria-label="Close isolated path and show the full graph"
+                        title="Show full graph"
+                        on:click={onShowFullGraph}
+                    >
+                        <IconEx path={mdiClose} class="w-3.5 h-3.5 fill-current" />
+                    </button>
                 </div>
-            {/if}
-        </div>
-    {/if}
+                {#if isolatedOpen}
+                    <!-- pt-2 instead of a margin keeps the hover area continuous between clip and panel. -->
+                    <div class="absolute right-0 top-full pt-2 w-72">
+                        <div
+                            class="flex flex-col gap-2 px-3 py-2 text-sm rounded-lg border border-brand-200 bg-white text-brand-700 dark:border-brand-700 dark:bg-brand-900 dark:text-brand-200 shadow-md"
+                            role="status"
+                        >
+                            <span>Only the connections of one node are shown, not the whole graph:</span>
+                            <div class="min-w-0">
+                                <span class="block font-medium text-brand-900 dark:text-white break-words"
+                                    >{$isolatedConnections.label}</span
+                                >
+                                <span class="block text-xs text-brand-500 dark:text-brand-400">
+                                    <button
+                                        type="button"
+                                        class="underline hover:no-underline"
+                                        title="Open in FactGrid"
+                                        on:click={() => graph?.onNodeClicked($isolatedConnections?.url ?? "")}
+                                        >{$isolatedConnections.id.split("/").pop()}</button
+                                    >
+                                    ·
+                                    <span title="Nodes reachable following the links forward"
+                                        >{$isolatedConnections.forwardCount} forward</span
+                                    >
+                                    ·
+                                    <span title="Nodes reachable following the links backward"
+                                        >{$isolatedConnections.reverseCount} reverse</span
+                                    >
+                                </span>
+                            </div>
+                            <div class="flex gap-3">
+                                <button
+                                    type="button"
+                                    class="underline hover:no-underline"
+                                    on:click={() => graph?.zoomToNode($isolatedConnections?.id ?? "")}
+                                >
+                                    Zoom to node
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                {/if}
+            </div>
+        {/if}
+        {#if $shortcutStatus.largeGraph}
+            <div
+                bind:this={badgeContainer}
+                class="relative"
+                on:mouseenter={() => (badgeHover = true)}
+                on:mouseleave={() => (badgeHover = false)}
+                role="presentation"
+            >
+                <button
+                    type="button"
+                    class="flex items-center h-7 mt-1 px-3 rounded-full text-xs font-semibold tracking-wide
+                    bg-orange-500 text-white shadow-sm hover:bg-orange-600 transition-colors"
+                    aria-expanded={badgeOpen}
+                    on:click={() => (badgePinned = !badgePinned)}
+                >
+                    Large graph
+                </button>
+                {#if badgeOpen}
+                    <!-- pt-2 instead of a margin keeps the hover area continuous between badge and panel. -->
+                    <div class="absolute right-0 top-full pt-2 w-72">
+                        <div
+                            class="flex flex-col gap-2 px-3 py-2 text-sm rounded-lg border border-brand-200 bg-white text-brand-700 dark:border-brand-700 dark:bg-brand-900 dark:text-brand-200 shadow-md"
+                            role="status"
+                        >
+                            {#if $shortcutStatus.progress}
+                                <span
+                                    >Detecting shortcuts… {Math.round(
+                                        ($shortcutStatus.progress.processed /
+                                            $shortcutStatus.progress.total) *
+                                            100,
+                                    )}%</span
+                                >
+                                <progress
+                                    class="w-full h-1.5 accent-accent"
+                                    value={$shortcutStatus.progress.processed}
+                                    max={$shortcutStatus.progress.total}
+                                ></progress>
+                            {:else if $shortcutStatus.skipped}
+                                <span
+                                    >Shortcut-edge styling was skipped for this large
+                                    graph to keep it responsive.</span
+                                >
+                                <button
+                                    type="button"
+                                    class="self-start underline hover:no-underline"
+                                    on:click={computeShortcuts}
+                                >
+                                    Detect shortcuts now
+                                </button>
+                            {:else}
+                                <span>Shortcut edges have been detected for this graph.</span>
+                            {/if}
+                        </div>
+                    </div>
+                {/if}
+            </div>
+        {/if}
+
+    </div>
 
     {#if $contextMenu}
         <div
@@ -329,7 +422,7 @@
             role="presentation"
         ></div>
         <div
-            class="absolute z-50 flex flex-col rounded-md border border-brand-200 bg-white dark:border-brand-700 dark:bg-brand-900 shadow-md text-sm overflow-hidden"
+            class="absolute z-50 flex flex-col rounded-lg border border-brand-200 bg-white dark:border-brand-700 dark:bg-brand-900 shadow-md text-sm overflow-hidden"
             style="top: {$contextMenu.pos.y}px; left: {$contextMenu.pos.x}px;"
             on:pointerdown|stopPropagation
             role="menu"
@@ -366,31 +459,10 @@
         </div>
     {/if}
 
-    {#if $isolatedConnectionsLabel}
-        <div
-            class="absolute top-2 inset-x-0 flex justify-center pointer-events-none z-30"
-        >
-            <div
-                class="pointer-events-auto flex items-center gap-3 px-3 py-2 max-w-lg text-sm rounded-lg border border-brand-200 bg-white/95 text-brand-700 dark:border-brand-700 dark:bg-brand-900/95 dark:text-brand-200 shadow"
-                role="status"
-            >
-                <span class="truncate"
-                    >Showing isolated connections for: {$isolatedConnectionsLabel}</span
-                >
-                <button
-                    type="button"
-                    class="shrink-0 underline hover:no-underline"
-                    on:click={onShowFullGraph}
-                >
-                    Back to full view
-                </button>
-            </div>
-        </div>
-    {/if}
 
     {#if $highlights.length > 0}
         <div
-            class="absolute bottom-4 right-4 z-20 w-72 max-w-[calc(100vw-2rem)] rounded-md border border-brand-200 bg-white dark:border-brand-700 dark:bg-brand-900 shadow-md text-sm overflow-hidden"
+            class="absolute bottom-4 right-4 z-20 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-brand-200 bg-white dark:border-brand-700 dark:bg-brand-900 shadow-md text-sm overflow-hidden"
         >
             <div class="flex items-center">
                 <button
@@ -441,7 +513,7 @@
                                 type="button"
                                 aria-label="Remove highlight for {highlight.label}"
                                 title="Remove highlight"
-                                class="shrink-0 flex items-center justify-center w-7 h-7 mr-1 rounded hover:bg-brand-100 dark:hover:bg-brand-800"
+                                class="shrink-0 flex items-center justify-center w-7 h-7 mr-1 rounded-sm hover:bg-brand-100 dark:hover:bg-brand-800"
                                 on:click={() => onRemoveHighlight(highlight.id)}
                             >
                                 <IconEx
@@ -459,7 +531,7 @@
                         <input
                             type="checkbox"
                             bind:checked={showHighlightLabels}
-                            class="rounded border-brand-300 text-accent focus:ring-accent"
+                            class="rounded-sm border-brand-300 text-accent focus:ring-accent"
                         />
                         Show labels of highlighted nodes
                     </label>
@@ -521,7 +593,7 @@
                     role="presentation"
                 ></div>
                 <div
-                    class="absolute z-50 right-full top-0 mr-2 w-64 rounded-md border border-brand-200 bg-white dark:border-brand-700 dark:bg-brand-900 shadow-md text-sm overflow-hidden"
+                    class="absolute z-50 right-full top-0 mr-2 w-64 rounded-lg border border-brand-200 bg-white dark:border-brand-700 dark:bg-brand-900 shadow-md text-sm overflow-hidden"
                     on:pointerdown|stopPropagation
                     role="presentation"
                 >

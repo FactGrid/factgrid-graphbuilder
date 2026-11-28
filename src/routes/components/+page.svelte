@@ -38,7 +38,7 @@
 
 <div class="container flex gap-2">
     <MultilineFieldEx
-        class="w-1/2 flex-none bg-black rounded p-4 self-start"
+        class="w-1/2 flex-none bg-black rounded-lg p-4 self-start"
         bind:value
         on:input={() => console.log("input")}
         on:focus={() => console.log("focus")}
@@ -46,7 +46,7 @@
         on:keydown={() => console.log("keydown")}
     />
     <MultilineField
-        class="w-1/2 flex-none bg-black rounded p-4 block self-start"
+        class="w-1/2 flex-none bg-black rounded-lg p-4 block self-start"
         bind:value
         on:input={() => console.log("input")}
         on:focus={() => console.log("focus")}
@@ -57,12 +57,12 @@
 
 <div class="container flex gap-2">
     <div
-        class="w-1/2 flex-none bg-black rounded p-4 self-start break-words [word-break:break-word] whitespace-pre-wrap"
+        class="w-1/2 flex-none bg-black rounded-lg p-4 self-start break-words [word-break:break-word] whitespace-pre-wrap"
     >
         {value + "\n"}
     </div>
     <div
-        class="w-1/2 flex-none bg-black rounded p-4 self-start break-words [word-break:break-word] whitespace-pre-wrap"
+        class="w-1/2 flex-none bg-black rounded-lg p-4 self-start break-words [word-break:break-word] whitespace-pre-wrap"
     >
         {value + "\n"}
     </div>
