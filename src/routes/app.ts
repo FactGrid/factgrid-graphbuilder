@@ -70,8 +70,16 @@ export const parseUrlParameters = (parameters: URLSearchParams = new URLSearchPa
 		? parameters.get('unit_property')!
 		: undefined;
 
+	const detailProperties = (parameters.get('details') ?? '')
+		.split(',')
+		.filter(p => /^P\d+$/.test(p))
+		.slice(0, 3);
+	const imageProperty = /^P\d+$/.test(parameters.get('image') ?? '')
+		? parameters.get('image')!
+		: undefined;
+
 	const queryParameters: QueryParameters = {
-		property, item, language, iterations, limit, mode, wdqs, sizeProperty, unitProperty,
+		property, item, language, iterations, limit, mode, wdqs, sizeProperty, unitProperty, detailProperties, imageProperty,
 	};
 
 	const shortcutsModeRaw = parameters.get('sc') as ShortcutsMode;
@@ -138,6 +146,14 @@ export const updateUrl = async (query: QueryParameters, vis: VisParameters, repl
 
 	if (query.unitProperty) {
 		parameters.append('unit_property', query.unitProperty);
+	}
+
+	if (query.detailProperties?.length) {
+		parameters.append('details', query.detailProperties.slice(0, 3).join(','));
+	}
+
+	if (query.imageProperty) {
+		parameters.append('image', query.imageProperty);
 	}
 
 	if (vis.shortcutsMode !== defaultShortcutsMode) {

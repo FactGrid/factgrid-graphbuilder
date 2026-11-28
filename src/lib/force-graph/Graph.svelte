@@ -4,16 +4,19 @@
     import { writable } from "svelte/store";
     import {
         mdiAlert,
+        mdiChevronDown,
+        mdiChevronUp,
         mdiClose,
         mdiCrosshairs,
         mdiHome,
-        mdiInformationOutline,
         mdiMagnify,
     } from "@mdi/js";
     import IconEx from "$lib/components/common/IconEx.svelte";
     import Spinner from "$lib/components/common/Spinner.svelte";
     import type {
+        GraphExportOptions,
         GraphState,
+        HighlightInfo,
         NodeContextMenuInfo,
         SearchResult,
         ShortcutStatus,
@@ -23,22 +26,34 @@
     import {
         buildGraphSvg,
         downloadGraphPdf,
+        downloadGraphPng,
         downloadGraphSvg,
     } from "./graph-export";
 
     export let query: string;
     export let rootNode: string | undefined;
     export let visParameters: VisParameters;
-    export let shortcutStatus = writable<ShortcutStatus>({ skipped: false });
+    // Node details, as primitives so unrelated parameter changes don't trigger a reload.
+    export let detailProperties = "";
+    export let imageProperty: string | undefined = undefined;
+    export let language = "en";
+    export let shortcutStatus = writable<ShortcutStatus>({ skipped: false, largeGraph: false });
+    // Read-only outputs for the page (bind:canExport / bind:hasHighlights / bind:labelsHidden).
+    export let canExport = false;
+    export let hasHighlights = false;
+    export let labelsHidden = false;
 
-    export const exportGraph = async (format: "svg" | "pdf") => {
-        const payload = await graph.requestExportData();
-        const svg = buildGraphSvg(payload);
+    export const exportGraph = async (format: "svg" | "pdf" | "png", options: GraphExportOptions) => {
+        const payload = await graph.requestExportData(options);
+        const svg = buildGraphSvg(payload, { transparent: format === "png" });
+        const name = options.area === "visible" ? "factgrid-graph-view" : "factgrid-graph";
 
         if (format === "svg") {
-            downloadGraphSvg(svg, "factgrid-graph.svg");
+            downloadGraphSvg(svg, `${name}.svg`);
+        } else if (format === "pdf") {
+            await downloadGraphPdf(svg, payload.bounds, `${name}.pdf`);
         } else {
-            await downloadGraphPdf(svg, payload.bounds, "factgrid-graph.pdf");
+            await downloadGraphPng(svg, payload.bounds, `${name}.png`);
         }
     };
 
@@ -49,7 +64,11 @@
     let canvas: HTMLCanvasElement;
     let graph: Graph;
 
-    $: graph?.load(query, rootNode);
+    $: graph?.load(query, rootNode, {
+        properties: detailProperties ? detailProperties.split(",") : [],
+        imageProperty,
+        language,
+    });
     $: graph?.setVisParameters(visParameters);
     $: graph?.setTheme($theme);
 
@@ -60,18 +79,31 @@
     let state = writable<GraphState>("ok");
     let error = writable<string | undefined>();
     let contextMenu = writable<NodeContextMenuInfo | undefined>();
-    let pinnedNodeId = writable<string | undefined>();
+    let highlights = writable<HighlightInfo[]>([]);
+    let hasGraph = writable<boolean>(false);
+    let labelsHiddenStore = writable<boolean>(false);
+    let showHighlightLabels = true;
     let isolatedConnectionsLabel = writable<string | undefined>();
     let searchResults = writable<SearchResult[]>([]);
-    let bannerDismissed = false;
+    let badgeHover = false;
+    let badgePinned = false;
+    let badgeContainer: HTMLDivElement | undefined;
+    let highlightsExpanded = true;
     let searchOpen = false;
     let searchQuery = "";
     let searchInput: HTMLInputElement | undefined;
     let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
-    $: if ($state === "loading") {
-        bannerDismissed = false;
+    $: canExport = $state === "ok" && $hasGraph;
+    $: hasHighlights = $highlights.length > 0;
+    $: labelsHidden = $labelsHiddenStore;
+    $: graph?.setHighlightLabels(showHighlightLabels);
+    $: badgeOpen = badgeHover || badgePinned;
+    $: if (!$shortcutStatus.largeGraph) {
+        badgePinned = false;
+        badgeHover = false;
     }
+    $: highlightedIds = new Set($highlights.map((h) => h.id));
 
     onMount(async () => {
         graph = await Graph.create(canvas, visParameters);
@@ -84,7 +116,9 @@
             error,
             shortcutStatus,
             contextMenu,
-            pinnedNodeId,
+            highlights,
+            hasGraph,
+            labelsHidden: labelsHiddenStore,
             isolatedConnectionsLabel,
             searchResults,
         } = graph);
@@ -97,8 +131,22 @@
     };
 
     const onToggleHighlight = (nodeId: string) => {
-        graph?.setPinnedNode($pinnedNodeId === nodeId ? undefined : nodeId);
+        graph?.toggleHighlight(nodeId);
         contextMenu.set(undefined);
+    };
+
+    const onRemoveHighlight = (nodeId: string) => {
+        graph?.removeHighlight(nodeId);
+    };
+
+    const onClearHighlights = () => {
+        graph?.clearHighlights();
+    };
+
+    const onWindowPointerDown = (event: PointerEvent) => {
+        if (badgePinned && badgeContainer && !badgeContainer.contains(event.target as Node)) {
+            badgePinned = false;
+        }
     };
 
     const onIsolateConnections = (nodeId: string) => {
@@ -157,6 +205,7 @@
         if (event.key === "Escape") {
             contextMenu.set(undefined);
             closeSearch();
+            badgePinned = false;
         }
     };
 
@@ -215,59 +264,61 @@
         </div>
     {/if}
 
-    {#if $shortcutStatus.skipped && !bannerDismissed && !$isolatedConnectionsLabel}
+    {#if $shortcutStatus.largeGraph}
         <div
-            class="absolute top-2 inset-x-0 flex justify-center pointer-events-none z-30"
+            bind:this={badgeContainer}
+            class="absolute top-4 right-16 z-30"
+            on:mouseenter={() => (badgeHover = true)}
+            on:mouseleave={() => (badgeHover = false)}
+            role="presentation"
         >
-            <div
-                class="pointer-events-auto flex items-center gap-3 px-3 py-2 max-w-lg text-sm rounded-lg border border-brand-200 bg-white/95 text-brand-700 dark:border-brand-700 dark:bg-brand-900/95 dark:text-brand-200 shadow"
-                role="status"
+            <button
+                type="button"
+                class="flex items-center h-7 mt-1 px-3 rounded-full text-xs font-semibold tracking-wide
+                bg-orange-500 text-white shadow-sm hover:bg-orange-600 transition-colors"
+                aria-expanded={badgeOpen}
+                on:click={() => (badgePinned = !badgePinned)}
             >
-                <IconEx
-                    path={mdiInformationOutline}
-                    class="w-5 h-5 flex-shrink-0 fill-brand-400 dark:fill-brand-500"
-                />
-                {#if $shortcutStatus.progress}
-                    <div class="flex flex-col gap-1 flex-1">
-                        <span
-                            >Detecting shortcuts… {Math.round(
-                                ($shortcutStatus.progress.processed /
-                                    $shortcutStatus.progress.total) *
-                                    100,
-                            )}%</span
-                        >
-                        <progress
-                            class="w-full h-1.5 accent-accent"
-                            value={$shortcutStatus.progress.processed}
-                            max={$shortcutStatus.progress.total}
-                        ></progress>
+                Large graph
+            </button>
+            {#if badgeOpen}
+                <!-- pt-2 instead of a margin keeps the hover area continuous between badge and panel. -->
+                <div class="absolute right-0 top-full pt-2 w-72">
+                    <div
+                        class="flex flex-col gap-2 px-3 py-2 text-sm rounded-lg border border-brand-200 bg-white text-brand-700 dark:border-brand-700 dark:bg-brand-900 dark:text-brand-200 shadow-md"
+                        role="status"
+                    >
+                        {#if $shortcutStatus.progress}
+                            <span
+                                >Detecting shortcuts… {Math.round(
+                                    ($shortcutStatus.progress.processed /
+                                        $shortcutStatus.progress.total) *
+                                        100,
+                                )}%</span
+                            >
+                            <progress
+                                class="w-full h-1.5 accent-accent"
+                                value={$shortcutStatus.progress.processed}
+                                max={$shortcutStatus.progress.total}
+                            ></progress>
+                        {:else if $shortcutStatus.skipped}
+                            <span
+                                >Shortcut-edge styling was skipped for this large
+                                graph to keep it responsive.</span
+                            >
+                            <button
+                                type="button"
+                                class="self-start underline hover:no-underline"
+                                on:click={computeShortcuts}
+                            >
+                                Detect shortcuts now
+                            </button>
+                        {:else}
+                            <span>Shortcut edges have been detected for this graph.</span>
+                        {/if}
                     </div>
-                {:else}
-                    <span
-                        >Shortcut-edge styling was skipped for this large
-                        graph — it's rarely used, so this keeps things
-                        responsive.</span
-                    >
-                    <button
-                        type="button"
-                        class="shrink-0 underline hover:no-underline"
-                        on:click={computeShortcuts}
-                    >
-                        Detect shortcuts now
-                    </button>
-                {/if}
-                <button
-                    type="button"
-                    aria-label="Dismiss"
-                    class="shrink-0 -mr-1 flex items-center justify-center w-5 h-5 rounded hover:bg-brand-100 dark:hover:bg-brand-800"
-                    on:click={() => (bannerDismissed = true)}
-                >
-                    <IconEx
-                        path={mdiClose}
-                        class="w-4 h-4 fill-brand-400 dark:fill-brand-500"
-                    />
-                </button>
-            </div>
+                </div>
+            {/if}
         </div>
     {/if}
 
@@ -298,7 +349,7 @@
                 class="px-3 py-2 text-left hover:bg-brand-50 dark:hover:bg-brand-800"
                 on:click={() => onToggleHighlight($contextMenu?.nodeId ?? "")}
             >
-                {$pinnedNodeId === $contextMenu.nodeId
+                {highlightedIds.has($contextMenu.nodeId)
                     ? "Remove highlight"
                     : "Highlight connections"}
             </button>
@@ -334,6 +385,95 @@
                     Back to full view
                 </button>
             </div>
+        </div>
+    {/if}
+
+    {#if $highlights.length > 0}
+        <div
+            class="absolute bottom-4 right-4 z-20 w-72 max-w-[calc(100vw-2rem)] rounded-md border border-brand-200 bg-white dark:border-brand-700 dark:bg-brand-900 shadow-md text-sm overflow-hidden"
+        >
+            <div class="flex items-center">
+                <button
+                    type="button"
+                    class="flex-1 flex items-center justify-between gap-2 px-3 py-2 text-left font-medium text-brand-800 dark:text-brand-100 hover:bg-brand-50 dark:hover:bg-brand-800"
+                    aria-expanded={highlightsExpanded}
+                    on:click={() => (highlightsExpanded = !highlightsExpanded)}
+                >
+                    Highlights ({$highlights.length})
+                    <IconEx
+                        path={highlightsExpanded ? mdiChevronDown : mdiChevronUp}
+                        class="w-4 h-4 fill-current"
+                    />
+                </button>
+            </div>
+            {#if highlightsExpanded}
+                <ul class="max-h-64 overflow-y-auto border-t border-brand-200 dark:border-brand-700">
+                    {#each $highlights as highlight (highlight.id)}
+                        <li class="flex items-center">
+                            <button
+                                type="button"
+                                title="Zoom to node"
+                                class="flex-1 min-w-0 px-3 py-1.5 text-left hover:bg-brand-50 dark:hover:bg-brand-800"
+                                on:click={() => graph?.zoomToNode(highlight.id)}
+                            >
+                                <span class="block truncate text-brand-700 dark:text-brand-200">
+                                    {highlight.label}
+                                </span>
+                                <span class="block truncate text-xs text-brand-500 dark:text-brand-400">
+                                    <span title="Nodes reachable following the links forward"
+                                        >{highlight.forwardCount} forward</span
+                                    >
+                                    ·
+                                    <span title="Nodes reachable following the links backward"
+                                        >{highlight.reverseCount} reverse</span
+                                    >
+                                    {#if highlight.isRoot}
+                                        · root
+                                    {:else if highlight.nodesToRoot !== undefined}
+                                        ·
+                                        <span title="Nodes on the shortest path between this node and the root"
+                                            >{highlight.nodesToRoot} {highlight.nodesToRoot === 1 ? "node" : "nodes"} to root</span
+                                        >
+                                    {/if}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                aria-label="Remove highlight for {highlight.label}"
+                                title="Remove highlight"
+                                class="shrink-0 flex items-center justify-center w-7 h-7 mr-1 rounded hover:bg-brand-100 dark:hover:bg-brand-800"
+                                on:click={() => onRemoveHighlight(highlight.id)}
+                            >
+                                <IconEx
+                                    path={mdiClose}
+                                    class="w-4 h-4 fill-brand-400 dark:fill-brand-500"
+                                />
+                            </button>
+                        </li>
+                    {/each}
+                </ul>
+                {#if $labelsHiddenStore}
+                    <label
+                        class="flex items-center gap-2 px-3 py-1.5 border-t border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-200 cursor-pointer"
+                    >
+                        <input
+                            type="checkbox"
+                            bind:checked={showHighlightLabels}
+                            class="rounded border-brand-300 text-accent focus:ring-accent"
+                        />
+                        Show labels of highlighted nodes
+                    </label>
+                {/if}
+                <div class="border-t border-brand-200 dark:border-brand-700">
+                    <button
+                        type="button"
+                        class="w-full px-3 py-1.5 text-left text-brand-500 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-800"
+                        on:click={onClearHighlights}
+                    >
+                        Remove all highlights
+                    </button>
+                </div>
+            {/if}
         </div>
     {/if}
 
@@ -419,4 +559,4 @@
     </div>
 </div>
 
-<svelte:window on:keydown={onWindowKeyDown} />
+<svelte:window on:keydown={onWindowKeyDown} on:pointerdown={onWindowPointerDown} />
