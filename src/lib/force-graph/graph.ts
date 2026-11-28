@@ -2,7 +2,7 @@ import {zoom as d3Zoom, zoomIdentity, zoomTransform as d3ZoomTransform, type D3Z
 import {select as d3Select, type Selection} from 'd3-selection';
 import {drag as d3Drag, type D3DragEvent} from 'd3-drag';
 import {writable} from 'svelte/store';
-import type {GraphEngineNotifier, GraphExportPayload, GraphNotifier, GraphState, NodeContextMenuInfo, Point, SearchResult, ShortcutStatus, VisParameters} from './types';
+import type {GraphEngineNotifier, GraphExportOptions, NodeDetailsConfig, GraphExportPayload, GraphNotifier, GraphState, HighlightInfo, NodeContextMenuInfo, Point, SearchResult, ShortcutStatus, VisParameters} from './types';
 
 const zoom2NodesFactor = 4;
 
@@ -57,9 +57,11 @@ export class Graph implements GraphNotifier {
 	readonly error = writable<string | undefined>();
 	readonly isDragging = writable<boolean>(false);
 	readonly pointerPos = writable<Point>({x: -1e12, y: -1e12});
-	readonly shortcutStatus = writable<ShortcutStatus>({skipped: false});
+	readonly shortcutStatus = writable<ShortcutStatus>({skipped: false, largeGraph: false});
 	readonly contextMenu = writable<NodeContextMenuInfo | undefined>();
-	readonly pinnedNodeId = writable<string | undefined>();
+	readonly highlights = writable<HighlightInfo[]>([]);
+	readonly hasGraph = writable<boolean>(false);
+	readonly labelsHidden = writable<boolean>(false);
 	readonly isolatedConnectionsLabel = writable<string | undefined>();
 	readonly searchResults = writable<SearchResult[]>([]);
 
@@ -151,17 +153,40 @@ export class Graph implements GraphNotifier {
 		}, {passive: true});
 	}
 
-	public load(query: string, rootNode: string | undefined) {
-		void this.graphEngine.load(query, rootNode);
+	public load(query: string, rootNode: string | undefined, details?: NodeDetailsConfig) {
+		void this.graphEngine.load(query, rootNode, details);
 	}
 
 	public computeShortcuts() {
 		void this.graphEngine.computeShortcuts();
 	}
 
-	public setPinnedNode(nodeId: string | undefined) {
-		this.pinnedNodeId.set(nodeId);
-		this.graphEngine.setPinnedNode(nodeId);
+	public toggleHighlight(nodeId: string) {
+		this.graphEngine.toggleHighlight(nodeId);
+	}
+
+	public removeHighlight(nodeId: string) {
+		this.graphEngine.removeHighlight(nodeId);
+	}
+
+	public clearHighlights() {
+		this.graphEngine.clearHighlights();
+	}
+
+	public setHighlights(highlights: HighlightInfo[]) {
+		this.highlights.set(highlights);
+	}
+
+	public setHasGraph(hasGraph: boolean) {
+		this.hasGraph.set(hasGraph);
+	}
+
+	public setLabelsHidden(labelsHidden: boolean) {
+		this.labelsHidden.set(labelsHidden);
+	}
+
+	public setHighlightLabels(show: boolean) {
+		this.graphEngine.setHighlightLabels(show);
 	}
 
 	public setIsolatedConnections(nodeId: string | undefined) {
@@ -291,7 +316,7 @@ export class Graph implements GraphNotifier {
 		this.error.set(error);
 	}
 
-	public async requestExportData(): Promise<GraphExportPayload> {
+	public async requestExportData(options: GraphExportOptions): Promise<GraphExportPayload> {
 		const requestId = Math.random().toString(36).slice(2);
 
 		return new Promise<GraphExportPayload>((resolve, reject) => {
@@ -311,7 +336,7 @@ export class Graph implements GraphNotifier {
 				},
 			});
 
-			this.graphEngine.exportGraph(requestId);
+			this.graphEngine.exportGraph(requestId, options);
 		});
 	}
 

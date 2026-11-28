@@ -10,6 +10,9 @@ export type QueryParameters = {
 	wdqs: string | undefined;
 	sizeProperty: string | undefined;
 	unitProperty: string | undefined;
+	// Node details: extra property values (max. 3) and an image shown in the nodes.
+	detailProperties: string[];
+	imageProperty: string | undefined;
 };
 
 export const queryParametersIsValid = (state: QueryParameters) =>
