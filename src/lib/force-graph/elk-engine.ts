@@ -1,3 +1,4 @@
+import {setNodeShape} from './node-shape';
 import type {SparqlGraphData} from './graph-data';
 import {ElkApi, type ElkNode} from './elk-api';
 import {computeSimpleLayeredLayout} from './simple-layered-layout';
@@ -42,7 +43,7 @@ export class ElkEngine implements LayoutEngine {
 			// (not the force layout's unlabeled points) — the tree is static, so per-frame redraw
 			// cost isn't the concern here that it is for the continuously-interacted force hairball.
 			for (const node of graphData.nodes) {
-				node.shape = 'block';
+				setNodeShape(node, 'block', !graphData.isLargeGraph);
 			}
 
 			const bounds = computeSimpleLayeredLayout(graphData, this.graphLayout);
@@ -51,7 +52,7 @@ export class ElkEngine implements LayoutEngine {
 		}
 
 		for (const node of graphData.nodes) {
-			node.shape = 'block';
+			setNodeShape(node, 'block', !graphData.isLargeGraph);
 		}
 
 		const graph: ElkNode = {

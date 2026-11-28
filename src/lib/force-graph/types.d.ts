@@ -3,7 +3,7 @@ type Canvas = OffscreenCanvas | HTMLCanvasElement;
 type CanvasContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 export type GraphEngineNotifier = {
-	load(query: string, rootNode: string | undefined): Promise<void>;
+	load(query: string, rootNode: string | undefined, details?: NodeDetailsConfig): Promise<void>;
 	requestRedraw(): void;
 	adjustCanvasSize(width: number, height: number, devicePixelRatio: number): void;
 	onZoomTransform(transform: {x: number; y: number; k: number}): void;
@@ -19,8 +19,11 @@ export type GraphEngineNotifier = {
 	setTheme(theme: 'light' | 'dark'): void;
 	onLayoutComplete(x: number, y: number, width: number, height: number): void;
 	onLayoutError(message: string): void;
-	exportGraph(requestId: string): void;
-	setPinnedNode(nodeId: string | undefined): void;
+	exportGraph(requestId: string, options: GraphExportOptions): void;
+	setHighlightLabels(show: boolean): void;
+	toggleHighlight(nodeId: string): void;
+	removeHighlight(nodeId: string): void;
+	clearHighlights(): void;
 	computeShortcuts(): void;
 	setIsolatedConnections(nodeId: string | undefined): void;
 	zoomToFit(): void;
@@ -31,8 +34,15 @@ export type GraphEngineNotifier = {
 
 export type GraphState = 'loading' | 'ok' | 'error';
 
+export type NodeDetailsConfig = {
+	properties: string[];
+	imageProperty: string | undefined;
+	language: string;
+};
+
 export type ShortcutStatus = {
 	skipped: boolean;
+	largeGraph: boolean;
 	progress?: {processed: number; total: number};
 };
 
@@ -49,6 +59,25 @@ export type SearchResult = {
 	label: string;
 };
 
+export type HighlightInfo = {
+	id: string;
+	label: string;
+	// Nodes reachable from this one following links forward / backward.
+	forwardCount: number;
+	reverseCount: number;
+	// Nodes on the shortest path between this node and the root (exclusive of both);
+	// undefined when there is no root or no path to it, or the node is the root itself.
+	nodesToRoot: number | undefined;
+	isRoot: boolean;
+};
+
+export type GraphExportOptions = {
+	includeHighlights: boolean;
+	// Labels for highlighted nodes even where the graph's labels are otherwise hidden.
+	highlightLabels: boolean;
+	area: 'full' | 'visible';
+};
+
 export type GraphNotifier = {
 	setTooltip(contents: string | undefined): void;
 	setHoverNodeId(nodeId: string | undefined): void;
@@ -62,6 +91,9 @@ export type GraphNotifier = {
 	setIsolatedConnectionsLabel(label: string | undefined): void;
 	zoomToBounds(x: number, y: number, width: number, height: number): void;
 	setSearchResults(results: SearchResult[]): void;
+	setHighlights(highlights: HighlightInfo[]): void;
+	setHasGraph(hasGraph: boolean): void;
+	setLabelsHidden(labelsHidden: boolean): void;
 };
 
 export type GraphExportBounds = {x: number; y: number; width: number; height: number};
@@ -73,7 +105,17 @@ export type GraphExportNode = {
 	textWidth: number;
 	textHeight: number;
 	label: string;
+	showLabel: boolean;
 	isRoot: boolean;
+	// Block shape only, absolute positions computed by the engine (see node-shape.ts).
+	textX?: number;
+	labelY?: number;
+	details?: Array<{text: string; y: number}>;
+	imageSlot?: {x: number; y: number; width: number; height: number};
+	image?: {dataUrl: string; cropped: boolean};
+	highlightForward?: boolean;
+	highlightReverse?: boolean;
+	isHighlightSource?: boolean;
 };
 
 export type GraphExportLink = {
@@ -81,6 +123,8 @@ export type GraphExportLink = {
 	source: {x: number; y: number; radius: number};
 	target: {x: number; y: number; radius: number};
 	isShortcut: boolean;
+	highlightForward?: boolean;
+	highlightReverse?: boolean;
 };
 
 export type GraphExportPayload = {
@@ -88,7 +132,8 @@ export type GraphExportPayload = {
 	isPointShape: boolean;
 	shortcutsColor: string;
 	shortcutsWidth: number;
-	showLabels: boolean;
+	// Regular graphs use the refined node style, large graphs the compact one (see node-shape.ts).
+	refined: boolean;
 	nodes: GraphExportNode[];
 	links: GraphExportLink[];
 };
@@ -103,9 +148,19 @@ export type NodeObject = {
 	edgesOut: LinkObject[];
 	radius: number;
 
+	// Box content size the layouts work with — see setNodeShape in node-shape.ts, which derives it
+	// from the label width (points) or label + detail lines + image slot (blocks).
 	textWidth: number;
 	textHeight: number;
+	labelWidth: number;
 	shape: NodeShape;
+
+	details?: string[];
+	detailWidths?: number[];
+	imageUrl?: string;
+	// `cropped`: already cut to the slot's aspect ratio (see coverCrop in node-shape.ts).
+	image?: {bitmap: ImageBitmap; width: number; height: number; dataUrl?: string; cropped: boolean};
+	box?: {padX: number; padY: number; labelHeight: number; separatorGap: number; refined: boolean};
 
 	x?: number;
 	y?: number;

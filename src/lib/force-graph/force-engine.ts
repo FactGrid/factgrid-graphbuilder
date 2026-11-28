@@ -1,3 +1,4 @@
+import {setNodeShape} from './node-shape';
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 import {
 	forceSimulation as d3ForceSimulation,
@@ -84,7 +85,7 @@ export class ForceEngine implements LayoutEngine {
 				node.y = undefined;
 			}
 
-			node.shape = 'point';
+			setNodeShape(node, 'point', !graphData.isLargeGraph);
 		}
 
 		for (const link of graphData.viewLinks) {

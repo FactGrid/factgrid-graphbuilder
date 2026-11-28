@@ -19,7 +19,7 @@
     import DropdownMenu from "$lib/components/common/DropdownMenu.svelte";
     import { createEventDispatcher } from "svelte";
     import type { GraphLayout } from "$lib/force-graph/types";
-    import { mdiInformationOutline } from "@mdi/js";
+    import { mdiChevronDown, mdiInformationOutline } from "@mdi/js";
     import IconEx from "$lib/components/common/IconEx.svelte";
 
     import {
@@ -45,6 +45,14 @@
     let unitPropertyObject: ValueItem | undefined;
     let sizeMode: "none" | "size" | "unit" = "none";
     let graphDirection: GraphLayout = defaultGraphLayout;
+    // Node details: three property slots (each shown once the previous one is set) and an image.
+    const detailSlots = [0, 1, 2];
+    let detailValues: (string | undefined)[] = [undefined, undefined, undefined];
+    let detailObjects: (ValueItem | undefined)[] = [undefined, undefined, undefined];
+    let imageProperty: string | undefined;
+    let imagePropertyObject: ValueItem | undefined;
+    // Collapsed by default; opens by itself when the loaded graph already uses node details.
+    let detailsExpanded = false;
 
     const sizeModeOptions: Record<string, string> = {
         none: "None",
@@ -70,6 +78,12 @@
         } = appParameters.queryParameters);
 
         sizeMode = unitProperty ? "unit" : sizeProperty ? "size" : "none";
+        const details = appParameters.queryParameters.detailProperties ?? [];
+        detailValues = detailSlots.map((i) => details[i]);
+        imageProperty = appParameters.queryParameters.imageProperty;
+        if (details.length > 0 || imageProperty) {
+            detailsExpanded = true;
+        }
         graphDirection = appParameters.visParameters.graphDirection;
 
         // https://github.com/sveltejs/svelte/issues/4470
@@ -87,14 +101,40 @@
         wdqs,
         sizeProperty: sizePropertyObject?.id,
         unitProperty: unitPropertyObject?.id,
+        detailProperties: detailObjects
+            .map((object) => object?.id)
+            .filter((id): id is string => id !== undefined),
+        imageProperty: imagePropertyObject?.id,
     } as QueryParameters;
 
     $: isValid = queryParametersIsValid(formQueryParameters);
+    $: detailsCount =
+        formQueryParameters.detailProperties.length + (formQueryParameters.imageProperty ? 1 : 0);
     $: tools = getLinks(formQueryParameters);
     $: isForceDirected = graphDirection === "none";
 
     const onSubmit = () => {
         dispatch("submit", {queryParameters: formQueryParameters, graphDirection});
+    };
+
+    const exampleQuery = `# Ernest II, Duke of Saxe-Gotha-Altenburg (Q978), his children and grandchildren
+# P150 = child
+SELECT ?item ?itemLabel ?linkTo WHERE {
+  { BIND(wd:Q978 AS ?item) }
+  UNION { wd:Q978 wdt:P150 ?item }
+  UNION { wd:Q978 wdt:P150/wdt:P150 ?item }
+
+  # Links only for the first two generations, so the graph ends at the grandchildren
+  OPTIONAL {
+    ?item wdt:P150 ?linkTo .
+    wd:Q978 wdt:P150? ?item .
+  }
+
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+}`;
+
+    const onInsertExampleQuery = () => {
+        wdqs = exampleQuery;
     };
 
     const onSizeModeChange = () => {
@@ -158,6 +198,14 @@
                         scale node size (force-directed layout only).
                     </li>
                 </ul>
+                <Button
+                    variant="outline"
+                    size="sm"
+                    class="mt-2"
+                    onclick={onInsertExampleQuery}
+                >
+                    Insert example query
+                </Button>
             </div>
         </div>
     {:else}
@@ -226,6 +274,59 @@
             {/if}
         {/if}
     {/if}
+
+    <div class="space-y-3 pt-2 border-t border-brand-200 dark:border-brand-700">
+        <button
+            type="button"
+            class="w-full flex items-center justify-between gap-2 pt-3 text-left group"
+            aria-expanded={detailsExpanded}
+            aria-controls="node-details-fields"
+            on:click={() => (detailsExpanded = !detailsExpanded)}
+        >
+            <span class="text-sm font-medium text-brand-800 dark:text-brand-100">
+                Node details
+                {#if detailsCount > 0}
+                    <span class="ml-1 font-normal text-brand-500 dark:text-brand-400"
+                        >({detailsCount} set)</span
+                    >
+                {/if}
+            </span>
+            <IconEx
+                path={mdiChevronDown}
+                class="w-5 h-5 fill-brand-500 dark:fill-brand-400 transition-transform group-hover:fill-brand-700 dark:group-hover:fill-brand-200
+                {detailsExpanded ? 'rotate-180' : ''}"
+            />
+        </button>
+        <div id="node-details-fields" class="space-y-3" hidden={!detailsExpanded}>
+        <p class="text-xs text-brand-500 dark:text-brand-400">
+            Up to three property values and an image per node — shown inside the boxes of the
+            hierarchical layouts and in the tooltip. Not loaded for large graphs.
+        </p>
+        {#each detailSlots as i (i)}
+            {#if i === 0 || detailObjects[i - 1] || detailValues[i]}
+                <Field label="Detail property {i + 1}">
+                    <ItemEdit
+                        bind:value={detailValues[i]}
+                        bind:valueObject={detailObjects[i]}
+                        type="property"
+                        placeholder="Optional"
+                        {language}
+                    />
+                </Field>
+            {/if}
+        {/each}
+        <Field label="Image property">
+            <ItemEdit
+                bind:value={imageProperty}
+                bind:valueObject={imagePropertyObject}
+                type="property"
+                datatype="commonsMedia"
+                placeholder="Optional, e.g. P189"
+                {language}
+            />
+        </Field>
+        </div>
+    </div>
 
     <div class="flex gap-4 pt-2">
         <Button

@@ -1,6 +1,7 @@
 import {scaleLinear} from 'd3-scale';
 import escape from 'lodash.escape';
 import ColorTracker from 'canvas-color-tracker';
+import {compactLabelFont, refinedLabelFont} from './node-shape';
 import type {Canvas, CanvasContext, LinkObject, NodeObject, SearchObject, ShortcutsMode} from './types';
 import {QueryService, type QueryResponseBinding} from '$lib/query-service';
 
@@ -23,12 +24,20 @@ class TextMeasurer {
 	constructor() {
 		this.canvas = (typeof OffscreenCanvas === 'undefined') ? new HTMLCanvasElement() : new OffscreenCanvas(0, 0);
 		this.context = this.canvas.getContext('2d', {alpha: false})! as CanvasContext;
-		this.context.font = '10px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"';
+		this.context.font = compactLabelFont;
 	}
 
-	getTextWidth(text: string) {
-		return this.context.measureText(text).width;
+	getTextWidthWithFont(text: string, font: string) {
+		const previous = this.context.font;
+		this.context.font = font;
+		const width = this.context.measureText(text).width;
+		this.context.font = previous;
+		return width;
 	}
+
+	getTextWidth = (text: string) => {
+		return this.context.measureText(text).width;
+	};
 }
 
 export class SparqlGraphData {
@@ -50,7 +59,7 @@ export class SparqlGraphData {
 	// walk straight up to a root without recomputing anything.
 	public treeParent: Map<NodeObject, NodeObject> | undefined = undefined;
 
-	private readonly measurer = new TextMeasurer();
+	public readonly measurer = new TextMeasurer();
 
 	public get forceLinks(): LinkObject[] {
 		return this.shortcutsMode === 'preserve' ? this.allLinks : this.noShortcutLinks;
@@ -127,6 +136,7 @@ export class SparqlGraphData {
 				edgesOut: [],
 				textHeight: 10,
 				textWidth: this.measurer.getTextWidth(label),
+				labelWidth: this.measurer.getTextWidth(label),
 				indexColor: '',
 				shape: 'point',
 			};
@@ -177,6 +187,14 @@ export class SparqlGraphData {
 		this.rootNode = rootNode;
 		this.nodes = [...nodesMap.values()];
 		this.isLargeGraph = linksSet.size > AUTO_SHORTCUT_LINK_LIMIT;
+
+		// Regular graphs draw labels in the larger, medium-weight refined font (see node-shape.ts).
+		if (!this.isLargeGraph) {
+			for (const node of this.nodes) {
+				node.labelWidth = this.measurer.getTextWidthWithFont(node.label, refinedLabelFont);
+				node.textWidth = node.labelWidth;
+			}
+		}
 
 		if (this.isLargeGraph) {
 			// Deferred: shortcut detection is rarely used and not worth the cost on large graphs

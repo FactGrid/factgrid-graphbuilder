@@ -1,3 +1,7 @@
+// The default shortcut color — equal to the light theme's compact link color, and treated as
+// "same as the other links" by the renderer and the export.
+export const defaultShortcutsColor = '#4a6c93';
+
 export const lightPalette = {
 	backgroundColor: '#ffffff',
 	linksColor: '#4a6c93',
@@ -10,8 +14,20 @@ export const lightPalette = {
 	hoverFillColor: '#4a6c9350',
 	textStrokeColor: '#ffffff',
 	textFillColor: '#0b0f17',
+	detailTextColor: '#385578',
 	forwardHighlightColor: '#1c7df250',
 	reverseHighlightColor: '#38557850',
+	highlightSourceColor: '#1c7df2',
+	// Refined style (regular graphs, see node-shape.ts)
+	refinedLinksColor: '#8d9db2',
+	refinedPointFill: '#4a6c93',
+	refinedBlockFill: '#f4f6f9',
+	refinedBlockStroke: '#9daec4',
+	refinedRootBlockFill: '#fef4e8',
+	rootStrokeColor: '#f5820a',
+	refinedHoverStroke: '#385578',
+	imagePlaceholderColor: '#e6ebf1',
+	imageBorderColor: '#0b0f1726',
 };
 
 export const darkPalette = {
@@ -26,6 +42,17 @@ export const darkPalette = {
 	hoverFillColor: '#9daec450',
 	textStrokeColor: '#0b0f17',
 	textFillColor: '#f5f7fa',
+	detailTextColor: '#b9c6d6',
 	forwardHighlightColor: '#1c7df270',
 	reverseHighlightColor: '#38557870',
+	highlightSourceColor: '#4f9cf7',
+	refinedLinksColor: '#5d7594',
+	refinedPointFill: '#9daec4',
+	refinedBlockFill: '#121a26',
+	refinedBlockStroke: '#4a6c93',
+	refinedRootBlockFill: '#2b1d0e',
+	rootStrokeColor: '#f5820a',
+	refinedHoverStroke: '#dce3eb',
+	imagePlaceholderColor: '#1b2636',
+	imageBorderColor: '#dce3eb33',
 };

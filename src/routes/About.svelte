@@ -21,11 +21,13 @@
                 size_property: "P315",
                 lang: "de",
             },
-        "Pedigree of Duke Ernst II of Saxe-Gotha-Altenburg": {
+        "Pedigree of Duke Ernst II with dates of birth and death and portraits": {
             item: "Q978",
             property: "P150",
             mode: "reverse",
             graph_direction: "down",
+            details: "P77,P38",
+            image: "P189",
         },
         "Continuing font grades from Cicero, sized by point value": {
             item: "Q1194171",
@@ -39,12 +41,15 @@
             item: "Q673131",
             graph_direction: "up",
         },
-        "Whole OhdAB-Dataset (large Graph)": {
+        "Whole OhdAB-Dataset": {
             property: "P1007",
             item: "Q657045",
             mode: "reverse",
         },
     };
+
+    // Examples that load as a large graph get the same orange clip the canvas shows for them.
+    const largeExamples = new Set(["Whole OhdAB-Dataset"]);
 </script>
 
 <div>
@@ -64,6 +69,9 @@
             <li>
                 <a href={link(params)} class="example-link">
                     <span>{name}</span>
+                    {#if largeExamples.has(name)}
+                        <span class="large-clip">Large graph</span>
+                    {/if}
                     <IconEx
                         path={mdiArrowTopRightThin}
                         class="inline w-3.5 h-3.5 align-text-top fill-current no-underline"
@@ -96,7 +104,11 @@
         @apply no-underline;
     }
 
-    a.example-link span {
+    a.example-link .large-clip {
+        @apply inline-flex items-center h-5 px-2 ml-1 rounded-full align-text-bottom bg-orange-500 text-white text-[11px] font-semibold tracking-wide no-underline;
+    }
+
+    a.example-link span:not(.large-clip) {
         @apply underline decoration-brand-300 dark:decoration-brand-600 underline-offset-2;
     }
 
