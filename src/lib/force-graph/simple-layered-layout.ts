@@ -483,7 +483,8 @@ export const layoutConnectedSubgraph = (
 
 	setTreeEdgeSections(new Set([...forwardLinks, ...reverseLinks]), direction);
 
-	const padding = 20;
+	// Generous, so the fitted view clears the isolation frame and the banner on top of the canvas.
+	const padding = 70;
 	let minX = Number.POSITIVE_INFINITY;
 	let minY = Number.POSITIVE_INFINITY;
 	let maxX = Number.NEGATIVE_INFINITY;

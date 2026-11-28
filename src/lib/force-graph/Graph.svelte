@@ -2,6 +2,7 @@
     import { Graph } from "./graph";
     import { onDestroy, onMount } from "svelte";
     import { writable } from "svelte/store";
+    import { fade } from "svelte/transition";
     import {
         mdiAlert,
         mdiChevronDown,
@@ -233,6 +234,19 @@
         bind:clientWidth={width}
         bind:clientHeight={height}
     />
+    {#if $isolatedConnectionsLabel}
+        <!--
+            Visual hint that only part of the graph is shown: a blue frame around the canvas, which
+            appears to lie on top of it with rounded corners and a soft shadow. Pure CSS overlay —
+            the canvas keeps its full size (pointer coordinates, tooltip and context menu stay
+            aligned) and exports are rendered from the graph data, so none of this is downloaded.
+        -->
+        <div
+            class="isolated-frame absolute inset-3 rounded-2xl pointer-events-none"
+            transition:fade={{ duration: 150 }}
+            aria-hidden="true"
+        ></div>
+    {/if}
     <div
         class="absolute p-1 rounded-md text-white bg-brand-900/85 dark:bg-brand-950/90 text-center"
         style={tooltipStyle}
@@ -368,7 +382,7 @@
 
     {#if $isolatedConnectionsLabel}
         <div
-            class="absolute top-2 inset-x-0 flex justify-center pointer-events-none z-30"
+            class="absolute top-6 inset-x-0 flex justify-center pointer-events-none z-30"
         >
             <div
                 class="pointer-events-auto flex items-center gap-3 px-3 py-2 max-w-lg text-sm rounded-lg border border-brand-200 bg-white/95 text-brand-700 dark:border-brand-700 dark:bg-brand-900/95 dark:text-brand-200 shadow"
@@ -560,3 +574,20 @@
 </div>
 
 <svelte:window on:keydown={onWindowKeyDown} on:pointerdown={onWindowPointerDown} />
+
+<style>
+    /* The blue frame is a huge spread shadow outside the rounded rectangle (clipped by the
+       container's overflow-clip); the soft drop shadow listed first paints on top of it, so the
+       canvas reads as a rounded card lying on the frame. */
+    .isolated-frame {
+        box-shadow:
+            0 4px 18px rgb(11 15 23 / 0.28),
+            0 0 0 100vmax var(--color-brand-500);
+    }
+
+    :global(.dark) .isolated-frame {
+        box-shadow:
+            0 4px 18px rgb(0 0 0 / 0.55),
+            0 0 0 100vmax var(--color-brand-600);
+    }
+</style>
