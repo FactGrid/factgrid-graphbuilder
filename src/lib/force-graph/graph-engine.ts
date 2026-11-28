@@ -430,7 +430,7 @@ export class GraphEngine implements GraphEngineNotifier {
 		this.layoutErrorPending = false;
 		this.focusedNodes = undefined;
 		this.focusedLinks = undefined;
-		this.graphNotifier.setIsolatedConnectionsLabel(undefined);
+		this.graphNotifier.setIsolatedConnectionsInfo(undefined);
 
 		this.graphNotifier.setState('loading');
 		this.graphNotifier.setShortcutStatus({skipped: false, largeGraph: false});
@@ -683,7 +683,13 @@ export class GraphEngine implements GraphEngineNotifier {
 
 		this.focusedNodes = new Set([targetNode, ...forwardNodes, ...reverseNodes]);
 		this.focusedLinks = new Set([...forwardLinks, ...reverseLinks]);
-		this.graphNotifier.setIsolatedConnectionsLabel(targetNode.label);
+		this.graphNotifier.setIsolatedConnectionsInfo({
+			id: targetNode.id,
+			label: targetNode.label,
+			url: targetNode.url,
+			forwardCount: forwardNodes.size,
+			reverseCount: reverseNodes.size,
+		});
 		this.graphNotifier.onLayoutComplete(bounds.x, bounds.y, bounds.width, bounds.height);
 		this.needsRedraw = true;
 	}
@@ -698,7 +704,7 @@ export class GraphEngine implements GraphEngineNotifier {
 
 		this.focusedNodes = undefined;
 		this.focusedLinks = undefined;
-		this.graphNotifier.setIsolatedConnectionsLabel(undefined);
+		this.graphNotifier.setIsolatedConnectionsInfo(undefined);
 	}
 
 	public setPointerPos(point: Point) {

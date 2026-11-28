@@ -17,7 +17,7 @@
     href="#"
     target="_blank"
     rel="noopener noreferrer"
-    class="flex flex-wrap items-start gap-x-2 gap-y-1 px-1.5 py-1.5 rounded
+    class="flex flex-wrap items-start gap-x-2 gap-y-1 px-1.5 py-1.5 rounded-sm
     {active ? 'bg-brand-100 dark:bg-brand-800' : ''}"
     role="option"
     aria-selected={active}
