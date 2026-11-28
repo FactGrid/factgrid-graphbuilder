@@ -12,6 +12,10 @@ import {
 } from './node-shape';
 import type {Canvas, CanvasContext, GraphLayout, GraphEngineNotifier, LayoutEngine, LinkObject, NodeObject, Point, SearchObject, ShortcutsMode, VisParameters, GraphNotifier, ElkDirection, GraphExportPayload, GraphExportBounds, GraphExportOptions, SearchResult, HighlightInfo, NodeDetailsConfig} from './types';
 
+// Temporarily disabled: the isolated-connections layout (layoutConnectedSubgraph) doesn't show the
+// correct paths. Set to true to bring the "Isolate connections" menu item back.
+const ISOLATE_CONNECTIONS_ENABLED = false;
+
 type DragObject = NodeObject & {
 	__initialDragPos?: {x: number; y: number; fx: number | undefined; fy: number | undefined};
 	x: number;
@@ -751,7 +755,7 @@ export class GraphEngine implements GraphEngineNotifier {
 					url: node.url,
 					label: node.label,
 					pos: this.pointerPos,
-					canIsolateConnections: this.graphData.treeParent !== undefined,
+					canIsolateConnections: ISOLATE_CONNECTIONS_ENABLED && this.graphData.treeParent !== undefined,
 				});
 			}
 		});
