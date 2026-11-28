@@ -339,16 +339,12 @@ export const computeSimpleLayeredLayout = (graphData: SparqlGraphData, direction
 };
 
 // Shared BFS-based tree-shape builder for layoutConnectedSubgraph below: given one starting node
-// and a way to get a node's children restricted to an allowed set, returns per-node depth, a
-// children map, and discovery order. Safe to use a single-seed BFS here (unlike the full-graph
-// layout above, which needs multi-root/cyclic-component handling) because `allowed` is always
-// exactly the reachable set already computed by getConnectedNodes — every node in it is guaranteed
-// reachable from the one starting node via edges restricted to that same set.
-const buildTreeShape = (
-	start: NodeObject,
-	getChildren: (node: NodeObject) => NodeObject[],
-	allowed: Set<NodeObject>,
-): TreeShape => {
+// and its adjacency (restricted to the links that are actually shown), returns per-node depth, a
+// children map, and discovery order. A single-seed BFS is enough here (unlike the full-graph
+// layout above, which needs multi-root/cyclic-component handling) because the adjacency is built
+// from exactly the links getConnectedNodes walked from that same node — everything in it is
+// reachable from the start.
+const buildTreeShape = (start: NodeObject, adjacency: Map<NodeObject, NodeObject[]>): TreeShape => {
 	const depthOf = new Map<NodeObject, number>([[start, 0]]);
 	const children = new Map<NodeObject, NodeObject[]>();
 	const bfsOrder: NodeObject[] = [start];
@@ -357,8 +353,8 @@ const buildTreeShape = (
 	while (cursor < bfsOrder.length) {
 		const current = bfsOrder[cursor++];
 		const depth = depthOf.get(current)!;
-		for (const next of getChildren(current)) {
-			if (!allowed.has(next) || depthOf.has(next)) {
+		for (const next of adjacency.get(current) ?? []) {
+			if (depthOf.has(next)) {
 				continue;
 			}
 
@@ -377,48 +373,115 @@ const buildTreeShape = (
 	return {depthOf, children, bfsOrder};
 };
 
+const buildAdjacency = (links: Iterable<LinkObject>, direction: 'forward' | 'reverse') => {
+	const adjacency = new Map<NodeObject, NodeObject[]>();
+	for (const link of links) {
+		const [from, to] = direction === 'forward' ? [link.source, link.target] : [link.target, link.source];
+		let list = adjacency.get(from);
+		if (!list) {
+			list = [];
+			adjacency.set(from, list);
+		}
+
+		list.push(to);
+	}
+
+	return adjacency;
+};
+
+// Largest box extent on the "across" axis per depth level, so levels are stacked by their real
+// size (tall boxes with details/images, or wide boxes in left/right layouts) instead of a fixed gap.
+const maxAcrossPerDepth = (shape: TreeShape, direction: ElkDirection) => {
+	const maxAcross = new Map<number, number>();
+	for (const node of shape.bfsOrder) {
+		const depth = shape.depthOf.get(node)!;
+		maxAcross.set(depth, Math.max(maxAcross.get(depth) ?? 0, acrossSize(node, direction)));
+	}
+
+	return maxAcross;
+};
+
+// Top-left "across" coordinate of a box at `depth` on one side of the target (depth 0). On the
+// positive side (screen coordinates growing away from the target) a level starts after the target
+// and every level in between; on the negative side it has to clear its own extent too.
+const acrossOffsets = (maxAcross: Map<number, number>, side: 1 | -1) => {
+	const offsets = new Map<number, number>([[0, 0]]);
+	let cursor = 0;
+	for (let depth = 1; maxAcross.has(depth); depth++) {
+		cursor += side === 1
+			? maxAcross.get(depth - 1)! + depthGap
+			: maxAcross.get(depth)! + depthGap;
+		offsets.set(depth, side * cursor);
+	}
+
+	return offsets;
+};
+
 // Lays out exactly what "Highlight connections" highlights — everything reachable forward
 // (descendants) and reverse (ancestors) from one node — as its own small, clean tree instead of a
 // colored overlay on the full (often huge) graph. The target node is the shared anchor: its
-// descendants fan out below it, its ancestors fan out above it, and both sides are centered on the
-// same vertical line as the target regardless of how wide either side's subtree is. If the target
-// sits high up a very bushy tree, its descendant set can itself still be large — isolating it
-// doesn't shrink the underlying data, just the rest of the graph that isn't part of it.
+// descendants grow in the layout's direction, its ancestors grow the opposite way, and both sides
+// are centered on the target regardless of how wide either side's subtree is. Edge sections are
+// recomputed for the shown links — the full layout's sections point to where the nodes used to be.
+// If the target sits high up a very bushy tree, its descendant set can itself still be large —
+// isolating it doesn't shrink the underlying data, just the rest of the graph that isn't part of it.
 export const layoutConnectedSubgraph = (
 	target: NodeObject,
-	forwardNodes: Set<NodeObject>,
-	reverseNodes: Set<NodeObject>,
+	forwardLinks: Set<LinkObject>,
+	reverseLinks: Set<LinkObject>,
+	direction: ElkDirection,
 ) => {
-	const forwardAllowed = new Set(forwardNodes).add(target);
-	const reverseAllowed = new Set(reverseNodes).add(target);
-	const forwardShape = buildTreeShape(target, node => node.edgesOut.map(edge => edge.target), forwardAllowed);
-	const reverseShape = buildTreeShape(target, node => node.edgesIn.map(edge => edge.source), reverseAllowed);
+	const forwardShape = buildTreeShape(target, buildAdjacency(forwardLinks, 'forward'));
+	const reverseShape = buildTreeShape(target, buildAdjacency(reverseLinks, 'reverse'));
 
-	const forwardWidths = computeSlotWidths(forwardShape, ownWidth);
-	const reverseWidths = computeSlotWidths(reverseShape, ownWidth);
+	const sizeOf = (node: NodeObject) => alongSize(node, direction);
+	const forwardWidths = computeSlotWidths(forwardShape, sizeOf);
+	const reverseWidths = computeSlotWidths(reverseShape, sizeOf);
 
 	const forwardStarts = assignSlotStarts(forwardShape, forwardWidths, [target]);
 	const reverseStarts = assignSlotStarts(reverseShape, reverseWidths, [target]);
 
 	// Both trees independently center the target within its own (forward or reverse) slot width —
-	// align the reverse tree so the target ends up at the exact same x both passes agree on.
-	const targetForwardAlong = (forwardWidths.get(target)! - ownWidth(target)) / 2;
-	const targetReverseAlongRaw = (reverseWidths.get(target)! - ownWidth(target)) / 2;
-	const reverseAlignOffset = targetForwardAlong - targetReverseAlongRaw;
+	// shift the reverse tree so the target ends up at the exact position both passes agree on.
+	const reverseAlignOffset = ((forwardWidths.get(target)! - sizeOf(target)) / 2)
+		- ((reverseWidths.get(target)! - sizeOf(target)) / 2);
 
+	// Which way "forward" grows on screen: down/right is the positive screen axis, up/left negative.
+	const forwardSide: 1 | -1 = direction === 'down' || direction === 'right' ? 1 : -1;
+	const reverseSide: 1 | -1 = forwardSide === 1 ? -1 : 1;
+	const forwardAcross = acrossOffsets(maxAcrossPerDepth(forwardShape, direction), forwardSide);
+	const reverseAcross = acrossOffsets(maxAcrossPerDepth(reverseShape, direction), reverseSide);
+
+	const place = (node: NodeObject, along: number, across: number) => {
+		if (isVerticalTree(direction)) {
+			node.x = along;
+			node.y = across;
+		} else {
+			node.x = across;
+			node.y = along;
+		}
+	};
+
+	const placed = new Set<NodeObject>();
 	for (const node of forwardShape.bfsOrder) {
-		node.x = forwardStarts.get(node)! + ((forwardWidths.get(node)! - ownWidth(node)) / 2);
-		node.y = forwardShape.depthOf.get(node)! * verticalSpacing;
+		const along = forwardStarts.get(node)! + ((forwardWidths.get(node)! - sizeOf(node)) / 2);
+		place(node, along, forwardAcross.get(forwardShape.depthOf.get(node)!)!);
+		placed.add(node);
 	}
 
 	for (const node of reverseShape.bfsOrder) {
-		if (node === target) {
-			continue; // Already positioned by the forward pass above.
+		// The target, and any node that is both ancestor and descendant (cycles), keep their
+		// forward position — placing them twice would leave the forward side's edges dangling.
+		if (placed.has(node)) {
+			continue;
 		}
 
-		node.x = reverseStarts.get(node)! + ((reverseWidths.get(node)! - ownWidth(node)) / 2) + reverseAlignOffset;
-		node.y = -(reverseShape.depthOf.get(node)! * verticalSpacing);
+		const along = reverseStarts.get(node)! + ((reverseWidths.get(node)! - sizeOf(node)) / 2) + reverseAlignOffset;
+		place(node, along, reverseAcross.get(reverseShape.depthOf.get(node)!)!);
+		placed.add(node);
 	}
+
+	setTreeEdgeSections(new Set([...forwardLinks, ...reverseLinks]), direction);
 
 	const padding = 20;
 	let minX = Number.POSITIVE_INFINITY;
@@ -426,11 +489,11 @@ export const layoutConnectedSubgraph = (
 	let maxX = Number.NEGATIVE_INFINITY;
 	let maxY = Number.NEGATIVE_INFINITY;
 
-	for (const node of new Set([...forwardShape.bfsOrder, ...reverseShape.bfsOrder])) {
+	for (const node of placed) {
 		minX = Math.min(minX, node.x!);
 		maxX = Math.max(maxX, node.x! + ownWidth(node));
 		minY = Math.min(minY, node.y!);
-		maxY = Math.max(maxY, node.y! + node.textHeight + 10);
+		maxY = Math.max(maxY, node.y! + ownHeight(node));
 	}
 
 	return {

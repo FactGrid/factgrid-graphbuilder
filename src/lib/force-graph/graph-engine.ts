@@ -12,10 +12,6 @@ import {
 } from './node-shape';
 import type {Canvas, CanvasContext, GraphLayout, GraphEngineNotifier, LayoutEngine, LinkObject, NodeObject, Point, SearchObject, ShortcutsMode, VisParameters, GraphNotifier, ElkDirection, GraphExportPayload, GraphExportBounds, GraphExportOptions, SearchResult, HighlightInfo, NodeDetailsConfig} from './types';
 
-// Temporarily disabled: the isolated-connections layout (layoutConnectedSubgraph) doesn't show the
-// correct paths. Set to true to bring the "Isolate connections" menu item back.
-const ISOLATE_CONNECTIONS_ENABLED = false;
-
 type DragObject = NodeObject & {
 	__initialDragPos?: {x: number; y: number; fx: number | undefined; fy: number | undefined};
 	x: number;
@@ -666,9 +662,7 @@ export class GraphEngine implements GraphEngineNotifier {
 	// re-running the (already fast, O(V+E)) layout again rather than restoring a cache.
 	public setIsolatedConnections(nodeId: string | undefined) {
 		if (nodeId === undefined) {
-			this.focusedNodes = undefined;
-			this.focusedLinks = undefined;
-			this.graphNotifier.setIsolatedConnectionsLabel(undefined);
+			this.clearIsolatedConnections();
 			this.engine.setGraphData(this.graphData);
 			this.needsRedraw = true;
 			return;
@@ -679,16 +673,32 @@ export class GraphEngine implements GraphEngineNotifier {
 			return;
 		}
 
+		// Only reachable on the large-graph hierarchical layout (canIsolateConnections), so the
+		// engine is always an ElkEngine here — its direction is the one the isolated tree follows.
+		const direction = this.engine instanceof ElkEngine ? this.engine.graphLayout : 'down';
 		const {childrenNodes: forwardNodes, childrenLinks: forwardLinks} = this.graphData.getConnectedNodes(targetNode, 'forward');
 		const {childrenNodes: reverseNodes, childrenLinks: reverseLinks} = this.graphData.getConnectedNodes(targetNode, 'reverse');
 
-		const bounds = layoutConnectedSubgraph(targetNode, forwardNodes, reverseNodes);
+		const bounds = layoutConnectedSubgraph(targetNode, forwardLinks, reverseLinks, direction);
 
 		this.focusedNodes = new Set([targetNode, ...forwardNodes, ...reverseNodes]);
 		this.focusedLinks = new Set([...forwardLinks, ...reverseLinks]);
 		this.graphNotifier.setIsolatedConnectionsLabel(targetNode.label);
 		this.graphNotifier.onLayoutComplete(bounds.x, bounds.y, bounds.width, bounds.height);
 		this.needsRedraw = true;
+	}
+
+	// Drops the isolated view without re-running the layout — for callers that are about to lay
+	// out the full graph anyway (layout switch, shortcut reload). Keeping the focus across those
+	// would show the isolated subset scattered at its positions in the new full layout.
+	private clearIsolatedConnections() {
+		if (!this.focusedNodes) {
+			return;
+		}
+
+		this.focusedNodes = undefined;
+		this.focusedLinks = undefined;
+		this.graphNotifier.setIsolatedConnectionsLabel(undefined);
 	}
 
 	public setPointerPos(point: Point) {
@@ -755,7 +765,7 @@ export class GraphEngine implements GraphEngineNotifier {
 					url: node.url,
 					label: node.label,
 					pos: this.pointerPos,
-					canIsolateConnections: ISOLATE_CONNECTIONS_ENABLED && this.graphData.treeParent !== undefined,
+					canIsolateConnections: this.graphData.treeParent !== undefined,
 				});
 			}
 		});
@@ -1167,6 +1177,7 @@ export class GraphEngine implements GraphEngineNotifier {
 		const requiresReload = this.graphData.shortcutsMode === 'preserve' || shortcutsMode === 'preserve';
 		this.graphData.shortcutsMode = shortcutsMode;
 		if (requiresReload) {
+			this.clearIsolatedConnections();
 			this.engine.setGraphData(this.graphData, false);
 		}
 
@@ -1247,6 +1258,7 @@ export class GraphEngine implements GraphEngineNotifier {
 		const needsNewEngine = this.engine === undefined || !(this.engine instanceof cls);
 
 		const runUpdate = () => {
+			this.clearIsolatedConnections();
 			if (needsNewEngine) {
 				this.engine = createLayoutEngine();
 				this.engine.setGraphData(this.graphData);
